@@ -1,3 +1,5 @@
+#[cfg(all(erase_components, not(doc)))]
+pub use crate::erased_control_flow::{For, ForProps, ForPropsBuilder};
 use crate::into_view::IntoView;
 use leptos_macro::component;
 use reactive_graph::{
@@ -110,6 +112,8 @@ use tachys::{
 /// }
 /// # }
 /// ```
+// the documentation always shows this version of the component
+#[cfg(any(doc, not(erase_components)))]
 #[cfg_attr(feature = "tracing", tracing::instrument(level = "trace", skip_all))]
 #[component]
 pub fn For<IF, I, T, EF, N, KF, K>(
@@ -138,31 +142,12 @@ where
     // a) the reactive owner for each row will not be cleared when the whole list updates
     // b) context provided in each row will not wipe out the others
     let parent = Owner::current().expect("no reactive owner");
-    #[cfg(erase_components)]
-    {
-        move || {
-            let children = children.clone();
-            let parent = parent.clone();
-            #[allow(clippy::type_complexity)]
-            let view_fn: Box<
-                dyn Fn(usize, T) -> (fn(usize), OwnedView<AnyView>) + Send,
-            > = Box::new(move |_, child| {
-                let owner = parent.with(Owner::new);
-                let view = owner.with(|| children(child).into_maybe_erased());
-                (drop as fn(usize), OwnedView::new_with_owner(view, owner))
-            });
-            keyed(each.run(), key.clone(), view_fn)
-        }
-    }
-    #[cfg(not(erase_components))]
-    {
-        let children = move |_, child| {
-            let owner = parent.with(Owner::new);
-            let view = owner.with(|| children(child));
-            (drop, OwnedView::new_with_owner(view, owner))
-        };
-        move || keyed(each.run(), key.clone(), children.clone())
-    }
+    let children = move |_, child| {
+        let owner = parent.with(Owner::new);
+        let view = owner.with(|| children(child));
+        (drop, OwnedView::new_with_owner(view, owner))
+    };
+    move || keyed(each.run(), key.clone(), children.clone())
 }
 
 /// Iterates over children and displays them, keyed by the `key` function given.

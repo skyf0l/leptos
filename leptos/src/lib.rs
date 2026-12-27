@@ -227,6 +227,8 @@ pub mod control_flow {
 }
 mod animated_show;
 mod await_;
+#[cfg(erase_components)]
+mod erased_control_flow;
 mod for_loop;
 mod show;
 mod show_let;

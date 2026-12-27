@@ -1,8 +1,17 @@
+#[cfg(all(erase_components, not(doc)))]
+pub use crate::erased_control_flow::{
+    ShowLet, ShowLetProps, ShowLetPropsBuilder,
+};
+#[cfg(any(doc, not(erase_components)))]
 use crate::{IntoView, children::ViewFn};
+#[cfg(any(doc, not(erase_components)))]
 use leptos_macro::component;
 use reactive_graph::traits::Get;
-use std::{marker::PhantomData, sync::Arc};
-use tachys::{either::Either, view::any_view::IntoMaybeErased};
+#[cfg(any(doc, not(erase_components)))]
+use std::marker::PhantomData;
+use std::sync::Arc;
+#[cfg(any(doc, not(erase_components)))]
+use tachys::either::Either;
 
 /// Like `<Show>` but for `Option`. This is a shortcut for
 ///
@@ -71,6 +80,8 @@ use tachys::{either::Either, view::any_view::IntoMaybeErased};
 /// }
 /// # }
 /// ```
+// the documentation always shows this version of the component
+#[cfg(any(doc, not(erase_components)))]
 #[component(transparent)]
 pub fn ShowLet<T, ChFn, V, M>(
     /// The children will be shown whenever `value` is `Some`.
@@ -107,7 +118,7 @@ where
 
         getter
             .run()
-            .map(move |t| Either::Left(children(t).into_maybe_erased()))
+            .map(move |t| Either::Left(children(t)))
             .unwrap_or_else(move || Either::Right(fallback.run()))
     }
 }
