@@ -99,6 +99,9 @@
 //! [`serde_qs`]: <https://docs.rs/serde_qs/latest/serde_qs/>
 //! [`cbor`]: <https://docs.rs/cbor/latest/cbor/>
 
+#[doc(hidden)]
+pub mod args;
+
 /// Implementations of the client side of the server function call.
 pub mod client;
 

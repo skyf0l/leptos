@@ -9,6 +9,7 @@ use convert_case::{Case, Converter};
 use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
+    ext::IdentExt,
     parse::{Parse, ParseStream},
     punctuated::Punctuated,
     spanned::Spanned,
@@ -328,6 +329,7 @@ impl ServerFnCall {
             None,
         }
 
+        let mut deserialize_impl = None;
         let (path, derives) = match input_ident.as_deref() {
             Some("Rkyv") => (
                 PathInfo::Rkyv,
@@ -359,10 +361,15 @@ impl ServerFnCall {
                     if self.websocket_protocol() {
                         (PathInfo::None, quote! {})
                     } else {
+                        deserialize_impl = self.deserialize_impl();
+                        let deserialize =
+                            deserialize_impl.is_none().then(|| {
+                                quote! { #server_fn_path::serde::Deserialize }
+                            });
                         (
                             PathInfo::Serde,
                             quote! {
-                                Clone, #server_fn_path::serde::Serialize, #server_fn_path::serde::Deserialize
+                                Clone, #server_fn_path::serde::Serialize, #deserialize
                             },
                         )
                     }
@@ -409,7 +416,68 @@ impl ServerFnCall {
             #vis struct #struct_name {
                 #(#fields),*
             }
+
+            #deserialize_impl
         }
+    }
+
+    /// `Deserialize` for the struct of arguments, through the code in `server_fn::args`.
+    /// Returns `None` when only the derive supports the arguments.
+    fn deserialize_impl(&self) -> Option<TokenStream2> {
+        const MAX_ARGS: usize = 12;
+
+        if self.body.inputs.len() > MAX_ARGS {
+            return None;
+        }
+
+        let server_fn_path = self.server_fn_path();
+        let mut fields = Vec::new();
+        let mut args = Vec::new();
+        for input in &self.body.inputs {
+            let Pat::Ident(pat) = &*input.arg.pat else {
+                return None;
+            };
+            fields.push(&pat.ident);
+
+            let serde_attrs = input
+                .server_fn_attributes
+                .iter()
+                .filter(|attr| attr.path().is_ident("serde"))
+                .collect::<Vec<_>>();
+            let kind = match serde_attrs[..] {
+                [] => quote! { Required },
+                [attr]
+                    if attr
+                        .parse_args::<Path>()
+                        .is_ok_and(|path| path.is_ident("default")) =>
+                {
+                    quote! { Defaulted }
+                }
+                _ => return None,
+            };
+            let ty = &input.arg.ty;
+            args.push(quote! { #server_fn_path::args::#kind<#ty> });
+        }
+
+        let struct_name = self.struct_name();
+        let name = struct_name.unraw().to_string();
+        let field_names = fields.iter().map(|field| field.unraw().to_string());
+        let positions = (0..fields.len()).map(syn::Index::from);
+        Some(quote! {
+            #[automatically_derived]
+            impl<'de> #server_fn_path::serde::Deserialize<'de> for #struct_name {
+                fn deserialize<__D: #server_fn_path::serde::Deserializer<'de>>(
+                    __deserializer: __D,
+                ) -> ::core::result::Result<Self, __D::Error> {
+                    let __args = #server_fn_path::args::deserialize::<(#(#args,)*), __D>(
+                        __deserializer,
+                        #name,
+                        &[#(#field_names),*],
+                    )?;
+                    ::core::result::Result::Ok(Self { #(#fields: __args.#positions),* })
+                }
+            }
+        })
     }
 
     /// Get the name of the server function struct that will be submitted to inventory.
